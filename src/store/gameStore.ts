@@ -119,8 +119,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   addPlayer: (user) => {
     const { players } = get();
-    if (players.length >= 6) {
-      get().addLog('Table is full (maximum 6 players)');
+    if (players.length >= 12) {
+      get().addLog('Table is full (maximum 12 players)');
       return;
     }
     if (players.find((p) => p.id === user.id)) {

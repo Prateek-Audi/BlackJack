@@ -21,13 +21,6 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
     }
   };
 
-  const quickLogin = (userEmail: string, userPassword: string) => {
-    const user = authenticateUser(userEmail, userPassword);
-    if (user) {
-      onLogin(user);
-    }
-  };
-
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md">
@@ -66,36 +59,6 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
               Login
             </button>
           </form>
-        </div>
-
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground text-center">Quick Login</p>
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              onClick={() => quickLogin('dealer@blackjack.com', 'Dealer123')}
-              className="bg-primary/20 border border-primary/40 rounded px-4 py-2 text-sm hover:bg-primary/30 transition-colors"
-            >
-              Dealer
-            </button>
-            <button
-              onClick={() => quickLogin('player1@blackjack.com', 'Player123')}
-              className="bg-card/50 border border-border rounded px-4 py-2 text-sm hover:bg-card/70 transition-colors"
-            >
-              Player 1
-            </button>
-            <button
-              onClick={() => quickLogin('player2@blackjack.com', 'Player123')}
-              className="bg-card/50 border border-border rounded px-4 py-2 text-sm hover:bg-card/70 transition-colors"
-            >
-              Player 2
-            </button>
-            <button
-              onClick={() => quickLogin('player3@blackjack.com', 'Player123')}
-              className="bg-card/50 border border-border rounded px-4 py-2 text-sm hover:bg-card/70 transition-colors"
-            >
-              Player 3
-            </button>
-          </div>
         </div>
       </div>
     </div>

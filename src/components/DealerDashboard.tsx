@@ -28,7 +28,7 @@ function TableOverview() {
   const activePlayers = players.filter(p => p.hands.length > 0 && p.hands[0].bet > 0);
   const dealerVal = dealerHand.length > 0 ? calculateHandValue(dealerHand).value : null;
 
-  const seats = Array.from({ length: 6 }, (_, i) => players[i] ?? null);
+  const seats = Array.from({ length: 12 }, (_, i) => players[i] ?? null);
 
   return (
     <div
@@ -278,7 +278,7 @@ export function DealerDashboard() {
               </span>
             )}
             <span className="text-xs text-muted-foreground">
-              {players.length}/6 players • {playersWithBets.length} with bets
+              {players.length}/12 players • {playersWithBets.length} with bets
             </span>
           </div>
         </div>

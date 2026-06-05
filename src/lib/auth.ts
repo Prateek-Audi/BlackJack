@@ -50,6 +50,48 @@ export const USERS: User[] = [
     id: 'player-6',
     name: 'Player 6',
   },
+  {
+    email: 'player7@blackjack.com',
+    password: 'Player123',
+    role: 'player',
+    id: 'player-7',
+    name: 'Player 7',
+  },
+  {
+    email: 'player8@blackjack.com',
+    password: 'Player123',
+    role: 'player',
+    id: 'player-8',
+    name: 'Player 8',
+  },
+  {
+    email: 'player9@blackjack.com',
+    password: 'Player123',
+    role: 'player',
+    id: 'player-9',
+    name: 'Player 9',
+  },
+  {
+    email: 'player10@blackjack.com',
+    password: 'Player123',
+    role: 'player',
+    id: 'player-10',
+    name: 'Player 10',
+  },
+  {
+    email: 'player11@blackjack.com',
+    password: 'Player123',
+    role: 'player',
+    id: 'player-11',
+    name: 'Player 11',
+  },
+  {
+    email: 'player12@blackjack.com',
+    password: 'Player123',
+    role: 'player',
+    id: 'player-12',
+    name: 'Player 12',
+  },
 ];
 
 export function authenticateUser(email: string, password: string): User | null {
