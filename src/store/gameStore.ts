@@ -1,0 +1,635 @@
+import { create } from 'zustand';
+import type { Card, Player, Hand, GamePhase, User, RoundHistory } from '../types/game';
+import { createDeck, shuffleDeck, calculateHandValue, isBlackjack, canSplit } from '../lib/deck';
+
+interface GameState {
+  currentUser: User | null;
+  players: Player[];
+  dealerHand: Card[];
+  deck: Card[];
+  gamePhase: GamePhase;
+  currentPlayerIndex: number;
+  roundNumber: number;
+  roundHistory: RoundHistory[];
+  logs: string[];
+
+  // Auth actions
+  login: (user: User) => void;
+  logout: () => void;
+
+  // Player management
+  addPlayer: (user: User) => void;
+  removePlayer: (playerId: string) => void;
+  updatePlayerChips: (playerId: string, chips: number) => void;
+  addChipsToPlayer: (playerId: string, amount: number) => void;
+  removeChipsFromPlayer: (playerId: string, amount: number) => void;
+
+  // Betting
+  placeBet: (playerId: string, amount: number) => boolean;
+
+  // Game flow
+  startRound: () => void;
+  dealInitialCards: () => void;
+  nextPlayer: () => void;
+  dealerPlay: () => void;
+  finishRound: () => void;
+  resetRound: () => void;
+
+  // Player actions
+  hit: (playerId: string, handIndex: number) => void;
+  stand: (playerId: string, handIndex: number) => void;
+  doubleDown: (playerId: string, handIndex: number) => void;
+  split: (playerId: string, handIndex: number) => void;
+  surrender: (playerId: string, handIndex: number) => void;
+
+  // Utilities
+  addLog: (message: string) => void;
+  clearLogs: () => void;
+  resetTable: () => void;
+
+  loadGameState: (state: Partial<{
+    players: Player[];
+    dealerHand: Card[];
+    deck: Card[];
+    gamePhase: GamePhase;
+    currentPlayerIndex: number;
+    roundNumber: number;
+    roundHistory: RoundHistory[];
+    logs: string[];
+  }>) => void;
+}
+
+const initialStats = {
+  totalGames: 0,
+  wins: 0,
+  losses: 0,
+  draws: 0,
+  blackjacks: 0,
+  totalProfit: 0,
+  highestChips: 0,
+};
+
+const getStoredUser = (): User | null => {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const stored = window.localStorage.getItem('blackjackUser');
+    return stored ? (JSON.parse(stored) as User) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const useGameStore = create<GameState>((set, get) => ({
+  currentUser: getStoredUser(),
+  players: [],
+  dealerHand: [],
+  deck: [],
+  gamePhase: 'waiting',
+  currentPlayerIndex: 0,
+  roundNumber: 0,
+  roundHistory: [],
+  logs: [],
+
+  login: (user) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('blackjackUser', JSON.stringify(user));
+    }
+    set({ currentUser: user });
+  },
+  logout: () => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('blackjackUser');
+    }
+    set({ currentUser: null });
+  },
+
+  addPlayer: (user) => {
+    const { players } = get();
+    if (players.length >= 6) {
+      get().addLog('Table is full (maximum 6 players)');
+      return;
+    }
+    if (players.find((p) => p.id === user.id)) {
+      get().addLog(`${user.name} is already at the table`);
+      return;
+    }
+    const newPlayer: Player = {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      chips: 0,
+      hands: [],
+      currentHandIndex: 0,
+      stats: { ...initialStats },
+    };
+    set({ players: [...players, newPlayer] });
+    get().addLog(`${user.name} joined the table`);
+  },
+
+  removePlayer: (playerId) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (player) {
+      set({ players: players.filter((p) => p.id !== playerId) });
+      get().addLog(`${player.name} left the table`);
+    }
+  },
+
+  updatePlayerChips: (playerId, chips) => {
+    set((state) => ({
+      players: state.players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            chips,
+            stats: {
+              ...p.stats,
+              highestChips: Math.max(p.stats.highestChips, chips),
+            },
+          }
+          : p
+      ),
+    }));
+  },
+
+  addChipsToPlayer: (playerId, amount) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (player) {
+      get().updatePlayerChips(playerId, player.chips + amount);
+      get().addLog(`Added ${amount} chips to ${player.name}`);
+    }
+  },
+
+  removeChipsFromPlayer: (playerId, amount) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (player) {
+      const newAmount = Math.max(0, player.chips - amount);
+      get().updatePlayerChips(playerId, newAmount);
+      get().addLog(`Removed ${amount} chips from ${player.name}`);
+    }
+  },
+
+  loadGameState: (state) => {
+    set((current) => ({
+      players: state.players ?? current.players,
+      dealerHand: state.dealerHand ?? current.dealerHand,
+      deck: state.deck ?? current.deck,
+      gamePhase: state.gamePhase ?? current.gamePhase,
+      currentPlayerIndex: state.currentPlayerIndex ?? current.currentPlayerIndex,
+      roundNumber: state.roundNumber ?? current.roundNumber,
+      roundHistory: state.roundHistory ?? current.roundHistory,
+      logs: state.logs ?? current.logs,
+    }));
+  },
+
+  placeBet: (playerId, amount) => {
+    const { players, gamePhase } = get();
+    if (gamePhase !== 'waiting') {
+      get().addLog('Betting is not available right now');
+      return false;
+    }
+
+    const player = players.find((p) => p.id === playerId);
+    if (!player) return false;
+    if (amount > player.chips) {
+      get().addLog('Insufficient chips');
+      return false;
+    }
+    if (amount <= 0) {
+      get().addLog('Bet must be positive');
+      return false;
+    }
+
+    set((state) => ({
+      players: state.players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            hands: [{ cards: [], bet: amount, status: 'playing', isDoubled: false, isSplit: false }],
+          }
+          : p
+      ),
+    }));
+    get().addLog(`${player.name} bet ${amount} chips`);
+    return true;
+  },
+
+  startRound: () => {
+    const { players, gamePhase } = get();
+    if (gamePhase !== 'waiting') {
+      get().addLog('Cannot start round at this time');
+      return;
+    }
+    const playersWithBets = players.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
+    if (playersWithBets.length === 0) {
+      get().addLog('No players have placed bets');
+      return;
+    }
+
+    set({ gamePhase: 'betting' });
+    get().addLog('Betting locked. Starting round...');
+
+    playersWithBets.forEach((player) => {
+      const totalBet = player.hands.reduce((sum, hand) => sum + hand.bet, 0);
+      get().updatePlayerChips(player.id, player.chips - totalBet);
+    });
+
+    set({ gamePhase: 'dealing' });
+    get().dealInitialCards();
+  },
+
+  dealInitialCards: () => {
+    let newDeck = shuffleDeck(createDeck());
+    const { players } = get();
+    const activePlayers = players.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
+
+    const dealerHand: Card[] = [newDeck.pop()!, { ...newDeck.pop()!, faceDown: true }];
+
+    const updatedPlayers = players.map((p) => {
+      if (!activePlayers.find((ap) => ap.id === p.id)) return p;
+      const hand = p.hands[0];
+      return {
+        ...p,
+        hands: [
+          {
+            ...hand,
+            cards: [newDeck.pop()!, newDeck.pop()!],
+          },
+        ],
+        currentHandIndex: 0,
+      };
+    });
+
+    set({
+      deck: newDeck,
+      dealerHand,
+      players: updatedPlayers,
+      gamePhase: 'playing',
+      currentPlayerIndex: 0,
+      roundNumber: get().roundNumber + 1,
+    });
+
+    get().addLog('Cards dealt');
+
+    const playersUpdated = updatedPlayers.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
+    for (const player of playersUpdated) {
+      if (isBlackjack(player.hands[0].cards)) {
+        set((state) => ({
+          players: state.players.map((p) =>
+            p.id === player.id
+              ? {
+                ...p,
+                hands: p.hands.map((h, i) => (i === 0 ? { ...h, status: 'blackjack' } : h)),
+              }
+              : p
+          ),
+        }));
+        get().addLog(`${player.name} has Blackjack!`);
+      }
+    }
+  },
+
+  nextPlayer: () => {
+    const { players, currentPlayerIndex } = get();
+    const activePlayers = players.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
+
+    if (currentPlayerIndex >= activePlayers.length - 1) {
+      get().dealerPlay();
+    } else {
+      set({ currentPlayerIndex: currentPlayerIndex + 1 });
+    }
+  },
+
+  dealerPlay: () => {
+    set({ gamePhase: 'dealer-turn' });
+    get().addLog('Dealer is playing...');
+
+    const { dealerHand, deck } = get();
+    let newDealerHand = dealerHand.map((c) => ({ ...c, faceDown: false }));
+    let newDeck = [...deck];
+
+    let { value } = calculateHandValue(newDealerHand);
+
+    while (value < 17) {
+      const card = newDeck.pop()!;
+      newDealerHand.push({ ...card, faceDown: false });
+      const result = calculateHandValue(newDealerHand);
+      value = result.value;
+    }
+
+    set({ dealerHand: newDealerHand, deck: newDeck });
+
+    if (value > 21) {
+      get().addLog(`Dealer busts with ${value}`);
+    } else {
+      get().addLog(`Dealer stands with ${value}`);
+    }
+
+    setTimeout(() => {
+      get().finishRound();
+    }, 1000);
+  },
+
+  finishRound: () => {
+    const { players, dealerHand } = get();
+    const dealerValue = calculateHandValue(dealerHand).value;
+    const dealerBust = dealerValue > 21;
+    const dealerBlackjack = isBlackjack(dealerHand);
+
+    const historyEntry: RoundHistory = {
+      roundNumber: get().roundNumber,
+      players: [],
+      dealerHand,
+      dealerValue,
+    };
+
+    const updatedPlayers = players.map((player) => {
+      if (player.hands.length === 0) return player;
+
+      let totalPayout = 0;
+      let wins = 0;
+      let losses = 0;
+      let draws = 0;
+      let blackjacks = 0;
+
+      const updatedHands = player.hands.map((hand) => {
+        if (hand.status === 'surrender') {
+          const payout = Math.floor(hand.bet / 2);
+          totalPayout += payout;
+          losses++;
+          return { ...hand, status: 'lost' as const };
+        }
+
+        const handValue = calculateHandValue(hand.cards).value;
+        const playerBust = handValue > 21;
+        const playerBlackjack = hand.status === 'blackjack';
+
+        let result: Hand['status'] = 'lost';
+        let payout = 0;
+
+        if (playerBust) {
+          result = 'bust';
+          payout = 0;
+          losses++;
+        } else if (playerBlackjack && !dealerBlackjack) {
+          result = 'won';
+          payout = hand.bet + Math.floor(hand.bet * 1.5);
+          wins++;
+          blackjacks++;
+        } else if (dealerBust) {
+          result = 'won';
+          payout = hand.bet * 2;
+          wins++;
+        } else if (handValue > dealerValue) {
+          result = 'won';
+          payout = hand.bet * 2;
+          wins++;
+        } else if (handValue === dealerValue) {
+          result = 'push';
+          payout = hand.bet;
+          draws++;
+        } else {
+          result = 'lost';
+          payout = 0;
+          losses++;
+        }
+
+        totalPayout += payout;
+        return { ...hand, status: result };
+      });
+
+      const profit = totalPayout - updatedHands.reduce((sum, h) => sum + h.bet, 0);
+
+      historyEntry.players.push({
+        id: player.id,
+        name: player.name,
+        bet: updatedHands.reduce((sum, h) => sum + h.bet, 0),
+        hands: updatedHands,
+        result: wins > losses ? 'Won' : losses > wins ? 'Lost' : 'Push',
+        payout: totalPayout,
+      });
+
+      return {
+        ...player,
+        chips: player.chips + totalPayout,
+        hands: updatedHands,
+        stats: {
+          ...player.stats,
+          totalGames: player.stats.totalGames + 1,
+          wins: player.stats.wins + wins,
+          losses: player.stats.losses + losses,
+          draws: player.stats.draws + draws,
+          blackjacks: player.stats.blackjacks + blackjacks,
+          totalProfit: player.stats.totalProfit + profit,
+          highestChips: Math.max(player.stats.highestChips, player.chips + totalPayout),
+        },
+      };
+    });
+
+    set({
+      players: updatedPlayers,
+      gamePhase: 'finished',
+      roundHistory: [...get().roundHistory, historyEntry],
+    });
+
+    get().addLog('Round finished');
+  },
+
+  resetRound: () => {
+    set((state) => ({
+      players: state.players.map((p) => ({ ...p, hands: [], currentHandIndex: 0 })),
+      dealerHand: [],
+      deck: [],
+      gamePhase: 'waiting',
+      currentPlayerIndex: 0,
+    }));
+    get().addLog('Round reset');
+  },
+
+  hit: (playerId, handIndex) => {
+    const { players, deck, gamePhase } = get();
+    if (gamePhase !== 'playing') return;
+
+    const player = players.find((p) => p.id === playerId);
+    if (!player || !player.hands[handIndex]) return;
+
+    const newDeck = [...deck];
+    const card = newDeck.pop()!;
+    const updatedHand = {
+      ...player.hands[handIndex],
+      cards: [...player.hands[handIndex].cards, card],
+    };
+
+    const { value } = calculateHandValue(updatedHand.cards);
+    if (value > 21) {
+      updatedHand.status = 'bust';
+      get().addLog(`${player.name} busts with ${value}`);
+    }
+
+    set({
+      deck: newDeck,
+      players: players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            hands: p.hands.map((h, i) => (i === handIndex ? updatedHand : h)),
+          }
+          : p
+      ),
+    });
+
+    if (value > 21) {
+      setTimeout(() => get().nextPlayer(), 500);
+    }
+  },
+
+  stand: (playerId, handIndex) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (!player || !player.hands[handIndex]) return;
+
+    set({
+      players: players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            hands: p.hands.map((h, i) => (i === handIndex ? { ...h, status: 'stand' } : h)),
+          }
+          : p
+      ),
+    });
+
+    get().addLog(`${player.name} stands`);
+    setTimeout(() => get().nextPlayer(), 500);
+  },
+
+  doubleDown: (playerId, handIndex) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (!player || !player.hands[handIndex]) return;
+
+    const hand = player.hands[handIndex];
+    if (hand.cards.length !== 2) {
+      get().addLog('Can only double down on first move');
+      return;
+    }
+    if (player.chips < hand.bet) {
+      get().addLog('Insufficient chips to double down');
+      return;
+    }
+
+    get().updatePlayerChips(playerId, player.chips - hand.bet);
+
+    set({
+      players: players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            hands: p.hands.map((h, i) =>
+              i === handIndex ? { ...h, bet: h.bet * 2, isDoubled: true } : h
+            ),
+          }
+          : p
+      ),
+    });
+
+    get().addLog(`${player.name} doubles down`);
+    get().hit(playerId, handIndex);
+    // Auto-stand after hit only if the hand didn't bust (bust triggers nextPlayer from hit)
+    setTimeout(() => {
+      const state = get();
+      const currentPlayer = state.players.find(p => p.id === playerId);
+      const currentHandState = currentPlayer?.hands[handIndex];
+      if (currentHandState && currentHandState.status !== 'bust') {
+        get().stand(playerId, handIndex);
+      }
+    }, 600);
+  },
+
+  split: (playerId, handIndex) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (!player || !player.hands[handIndex]) return;
+
+    const hand = player.hands[handIndex];
+    if (!canSplit(hand.cards)) {
+      get().addLog('Cannot split this hand');
+      return;
+    }
+    if (player.chips < hand.bet) {
+      get().addLog('Insufficient chips to split');
+      return;
+    }
+
+    get().updatePlayerChips(playerId, player.chips - hand.bet);
+
+    const [card1, card2] = hand.cards;
+    const newHands: Hand[] = [
+      { cards: [card1], bet: hand.bet, status: 'playing', isDoubled: false, isSplit: true },
+      { cards: [card2], bet: hand.bet, status: 'playing', isDoubled: false, isSplit: true },
+    ];
+
+    set({
+      players: players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            hands: [...p.hands.slice(0, handIndex), ...newHands, ...p.hands.slice(handIndex + 1)],
+          }
+          : p
+      ),
+    });
+
+    get().addLog(`${player.name} splits hand`);
+  },
+
+  surrender: (playerId, handIndex) => {
+    const { players } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (!player || !player.hands[handIndex]) return;
+
+    const hand = player.hands[handIndex];
+    if (hand.cards.length !== 2) {
+      get().addLog('Can only surrender before first action');
+      return;
+    }
+
+    set({
+      players: players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            hands: p.hands.map((h, i) => (i === handIndex ? { ...h, status: 'surrender' } : h)),
+          }
+          : p
+      ),
+    });
+
+    get().addLog(`${player.name} surrenders`);
+    setTimeout(() => get().nextPlayer(), 500);
+  },
+
+  addLog: (message) => {
+    set((state) => ({
+      logs: [...state.logs, `[${new Date().toLocaleTimeString()}] ${message}`],
+    }));
+  },
+
+  clearLogs: () => set({ logs: [] }),
+
+  resetTable: () => {
+    set({
+      players: [],
+      dealerHand: [],
+      deck: [],
+      gamePhase: 'waiting',
+      currentPlayerIndex: 0,
+      roundNumber: 0,
+      roundHistory: [],
+    });
+    get().addLog('Table reset');
+  },
+}));

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+*.log
+.DS_Store
+.env
+.env.local
+.env.development.local
+.idea/
+.vscode/
+*.iml
+coverage/
+*.cache
+*.bak
