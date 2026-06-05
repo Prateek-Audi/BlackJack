@@ -69,6 +69,19 @@ const initialStats = {
   highestChips: 0,
 };
 
+const getActivePlayers = (players: Player[]) =>
+  players.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
+
+const getNextPlayablePlayerIndex = (players: Player[], startIndex = -1) => {
+  const activePlayers = getActivePlayers(players);
+  for (let index = startIndex + 1; index < activePlayers.length; index += 1) {
+    if (activePlayers[index].hands.some((hand) => hand.status === 'playing')) {
+      return index;
+    }
+  }
+  return -1;
+};
+
 const getStoredUser = (): User | null => {
   if (typeof window === 'undefined') return null;
 
@@ -267,15 +280,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       deck: newDeck,
       dealerHand,
       players: updatedPlayers,
-      gamePhase: 'playing',
-      currentPlayerIndex: 0,
       roundNumber: get().roundNumber + 1,
+    });
+
+    const nextPlayableIndex = getNextPlayablePlayerIndex(updatedPlayers, -1);
+    const shouldDealerPlay = nextPlayableIndex === -1;
+
+    set({
+      gamePhase: shouldDealerPlay ? 'dealer-turn' : 'playing',
+      currentPlayerIndex: shouldDealerPlay ? 0 : nextPlayableIndex,
     });
 
     get().addLog('Cards dealt');
 
-    const playersUpdated = updatedPlayers.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
-    for (const player of playersUpdated) {
+    updatedPlayers.forEach((player) => {
       if (isBlackjack(player.hands[0].cards)) {
         set((state) => ({
           players: state.players.map((p) =>
@@ -289,17 +307,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         }));
         get().addLog(`${player.name} has Blackjack!`);
       }
+    });
+
+    if (shouldDealerPlay) {
+      get().addLog('All active hands are settled. Dealer plays immediately.');
+      setTimeout(() => get().dealerPlay(), 500);
     }
   },
 
   nextPlayer: () => {
     const { players, currentPlayerIndex } = get();
-    const activePlayers = players.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
+    const nextIndex = getNextPlayablePlayerIndex(players, currentPlayerIndex);
 
-    if (currentPlayerIndex >= activePlayers.length - 1) {
+    if (nextIndex === -1) {
       get().dealerPlay();
     } else {
-      set({ currentPlayerIndex: currentPlayerIndex + 1 });
+      set({ currentPlayerIndex: nextIndex });
     }
   },
 

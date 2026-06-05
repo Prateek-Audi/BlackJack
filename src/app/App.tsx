@@ -150,6 +150,29 @@ export default function App() {
     addPlayer(currentUser);
   }, [currentUser, roomCode, sessionId, players, addPlayer]);
 
+  useEffect(() => {
+    if (!sessionId) return;
+    if (remoteUpdateRef.current) {
+      remoteUpdateRef.current = false;
+      return;
+    }
+
+    const snapshot = makeGameSnapshot({
+      players,
+      dealerHand,
+      deck,
+      gamePhase,
+      currentPlayerIndex,
+      roundNumber,
+      roundHistory,
+      logs,
+    });
+
+    updateGameSessionState(sessionId, snapshot).catch(() => {
+      setError('Unable to sync room state.');
+    });
+  }, [sessionId, players, dealerHand, deck, gamePhase, currentPlayerIndex, roundNumber, roundHistory, logs]);
+
   const handleCreateRoom = async () => {
     if (!currentUser) return;
     setError('');

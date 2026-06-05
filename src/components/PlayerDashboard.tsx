@@ -85,10 +85,12 @@ export function PlayerDashboard() {
 
   const player = players.find(p => p.id === currentUser?.id);
   const activePlayers = players.filter(p => p.hands.length > 0 && p.hands[0].bet > 0);
-  const isMyTurn =
-    activePlayers[currentPlayerIndex]?.id === currentUser?.id && gamePhase === 'playing';
-  const dealerValue = dealerHand.length > 0 ? calculateHandValue(dealerHand).value : 0;
   const currentHand = player?.hands[player.currentHandIndex ?? 0];
+  const isMyTurn =
+    activePlayers[currentPlayerIndex]?.id === currentUser?.id &&
+    gamePhase === 'playing' &&
+    currentHand?.status === 'playing';
+  const dealerValue = dealerHand.length > 0 ? calculateHandValue(dealerHand).value : 0;
   const otherPlayers = players.filter(p => p.id !== currentUser?.id);
 
   const addToStagingBet = (chipVal: number) => {
