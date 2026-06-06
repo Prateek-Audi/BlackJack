@@ -52,7 +52,7 @@ export interface RoundHistory {
 
 export type GamePhase = 'waiting' | 'betting' | 'dealing' | 'insurance' | 'playing' | 'dealer-turn' | 'finished';
 
-export type UserRole = 'dealer' | 'player';
+export type UserRole = 'dealer' | 'player' | 'guest';
 
 export interface User {
   email: string;

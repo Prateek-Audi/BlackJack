@@ -98,3 +98,14 @@ export function authenticateUser(email: string, password: string): User | null {
   const user = USERS.find((u) => u.email === email && u.password === password);
   return user || null;
 }
+
+export function createGuestUser(name = 'Guest'): User {
+  const id = `guest-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+  return {
+    email: `${id}@guest.blackjack`,
+    password: '',
+    role: 'guest',
+    id,
+    name: name || 'Guest',
+  };
+}

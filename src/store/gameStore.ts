@@ -13,6 +13,7 @@ interface GameState {
   roundNumber: number;
   roundHistory: RoundHistory[];
   logs: string[];
+  autoDealerMode: boolean;
 
   // Auth actions
   login: (user: User) => void;
@@ -35,6 +36,8 @@ interface GameState {
   dealerPlay: () => void;
   finishRound: () => void;
   resetRound: () => void;
+  startGuestSession: () => void;
+  exitGuestSession: () => void;
 
   // Player actions
   hit: (playerId: string, handIndex: number) => void;
@@ -60,6 +63,7 @@ interface GameState {
     roundNumber: number;
     roundHistory: RoundHistory[];
     logs: string[];
+    autoDealerMode: boolean;
   }>) => void;
 }
 
@@ -135,6 +139,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   roundNumber: 0,
   roundHistory: [],
   logs: [],
+  autoDealerMode: false,
 
   login: (user) => {
     if (typeof window !== 'undefined') {
@@ -163,7 +168,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       id: user.id,
       email: user.email,
       name: user.name,
-      chips: 0,
+      chips: user.role === 'guest' ? 50000 : 0,
       hands: [],
       currentHandIndex: 0,
       stats: { ...initialStats },
@@ -228,6 +233,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       roundNumber: state.roundNumber ?? current.roundNumber,
       roundHistory: state.roundHistory ?? current.roundHistory,
       logs: state.logs ?? current.logs,
+      autoDealerMode: state.autoDealerMode ?? current.autoDealerMode,
     }));
   },
 
@@ -826,6 +832,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((state) => ({
       logs: [...state.logs, `[${new Date().toLocaleTimeString()}] ${message}`],
     }));
+  },
+  startGuestSession: () => {
+    const { currentUser } = get();
+    if (!currentUser || currentUser.role !== 'guest') return;
+    get().resetTable();
+    set({ autoDealerMode: true });
+    get().addPlayer(currentUser);
+    get().addLog('Guest session started with automatic dealer');
+  },
+  exitGuestSession: () => {
+    get().resetTable();
+    set({ autoDealerMode: false });
+    get().addLog('Exited guest session');
   },
 
   clearLogs: () => set({ logs: [] }),

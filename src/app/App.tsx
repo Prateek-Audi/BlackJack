@@ -52,6 +52,8 @@ export default function App() {
     loadGameState,
     addPlayer,
     resetTable,
+    startGuestSession,
+    exitGuestSession,
     players,
     dealerHand,
     deck,
@@ -146,7 +148,7 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser || !roomCode || !sessionId) return;
-    if (currentUser.role !== 'player') return;
+    if (currentUser.role !== 'player' && currentUser.role !== 'guest') return;
     if (players.some((p) => p.id === currentUser.id)) return;
 
     addPlayer(currentUser);
@@ -253,7 +255,7 @@ export default function App() {
     remoteUpdateRef.current = true;
     loadGameState(session.game_state);
 
-    if (currentUser?.role === 'player') {
+    if (currentUser?.role === 'player' || currentUser?.role === 'guest') {
       const alreadyJoined = session.game_state.players.some((p) => p.id === currentUser.id);
       if (!alreadyJoined) {
         addPlayer(currentUser);
@@ -297,6 +299,41 @@ export default function App() {
   }
 
   if (!roomCode) {
+    if (currentUser.role === 'guest') {
+      if (players.some((p) => p.id === currentUser.id)) {
+        return (
+          <>
+            {roomBanner}
+            <PlayerDashboard />
+            <Toaster position="top-center" />
+          </>
+        );
+      }
+
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-card/80 border border-border rounded-3xl p-8 shadow-2xl">
+            <h1 className="text-3xl font-semibold mb-4">Guest Blackjack</h1>
+            <p className="text-sm text-muted-foreground mb-6">
+              Play instantly with 50,000 chips against the automated dealer. No room code required.
+            </p>
+            <button
+              onClick={startGuestSession}
+              className="w-full bg-primary text-primary-foreground rounded-xl px-4 py-3 font-semibold mb-4"
+            >
+              Start Guest Game
+            </button>
+            <button
+              onClick={goToLogin}
+              className="w-full bg-secondary text-secondary-foreground rounded-xl px-4 py-3 font-semibold"
+            >
+              Exit Guest Mode
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <div className="w-full max-w-lg bg-card/80 border border-border rounded-3xl p-8 shadow-2xl">

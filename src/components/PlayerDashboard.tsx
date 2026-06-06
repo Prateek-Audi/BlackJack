@@ -81,6 +81,8 @@ export function PlayerDashboard() {
     surrender,
     setCurrentHandIndex,
     logout,
+    startRound,
+    resetRound,
   } = useGameStore();
 
   const [stagingBet, setStagingBet] = useState(0);
@@ -156,6 +158,7 @@ export function PlayerDashboard() {
   const currentBet = currentHand?.bet ?? 0;
   const canBet = gamePhase === 'waiting' && currentBet === 0;
   const hasBetPlaced = gamePhase === 'waiting' && currentBet > 0;
+  const canStartGuestRound = currentUser?.role === 'guest' && gamePhase === 'waiting' && currentBet > 0;
 
   return (
     <div
@@ -562,7 +565,7 @@ export function PlayerDashboard() {
         )}
 
         {/* Bet placed, waiting */}
-        {hasBetPlaced && (
+        {hasBetPlaced && !canStartGuestRound && (
           <div className="w-full max-w-xl bg-primary/10 border border-primary/30 rounded-2xl p-4 flex items-center justify-center gap-3">
             <Coins className="w-5 h-5 text-primary" />
             <div>
@@ -571,6 +574,28 @@ export function PlayerDashboard() {
                 — waiting for dealer...
               </span>
             </div>
+          </div>
+        )}
+        {canStartGuestRound && (
+          <div className="w-full max-w-xl bg-card/30 border border-primary/30 rounded-2xl p-4 flex flex-col items-center gap-3">
+            <p className="text-sm text-muted-foreground text-center">
+              You are in guest mode. Start the round against the automated dealer.
+            </p>
+            <button
+              onClick={() => startRound()}
+              className="w-full bg-primary text-primary-foreground rounded-xl py-3.5 font-bold text-lg hover:opacity-90 active:opacity-80 transition-opacity"
+              style={{ fontFamily: 'var(--font-display)' }}
+            >
+              Start Round
+            </button>
+            <button
+              onClick={() => {
+                setStagingBet(0);
+              }}
+              className="w-full bg-secondary text-secondary-foreground border border-border rounded-xl py-3 font-bold hover:bg-secondary/30 transition-colors"
+            >
+              Cancel Bet
+            </button>
           </div>
         )}
 
@@ -667,9 +692,20 @@ export function PlayerDashboard() {
         {/* Round finished */}
         {gamePhase === 'finished' && currentHand && (
           <div className="w-full max-w-xl bg-card/30 border border-border/40 rounded-2xl p-5 text-center">
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground text-sm mb-4">
               Round complete — waiting for next round...
             </p>
+            {currentUser?.role === 'guest' && (
+              <button
+                onClick={() => {
+                  resetRound();
+                  toast.success('Ready for the next guest round');
+                }}
+                className="inline-flex items-center justify-center rounded-xl bg-primary text-primary-foreground px-6 py-3 font-bold hover:opacity-90 transition-opacity"
+              >
+                Play again
+              </button>
+            )}
           </div>
         )}
       </main>
