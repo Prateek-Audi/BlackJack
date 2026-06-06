@@ -644,7 +644,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const newDeck = [...deck];
     const card = newDeck.pop()!;
-    const updatedHand = {
+    const updatedHand: Hand = {
       ...player.hands[handIndex],
       cards: [...player.hands[handIndex].cards, card],
     };
@@ -658,20 +658,26 @@ export const useGameStore = create<GameState>((set, get) => ({
       playSound('hit');
     }
 
+    const updatedPlayers = players.map((p) =>
+      p.id === playerId
+        ? {
+          ...p,
+          hands: p.hands.map((h, i) => (i === handIndex ? updatedHand : h)),
+        }
+        : p
+    );
+
     set({
       deck: newDeck,
-      players: players.map((p) =>
-        p.id === playerId
-          ? {
-            ...p,
-            hands: p.hands.map((h, i) => (i === handIndex ? updatedHand : h)),
-          }
-          : p
-      ),
+      players: updatedPlayers,
     });
 
     if (value > 21) {
-      setTimeout(() => get().nextPlayer(), 500);
+      if (!hasPlayingHands(updatedPlayers)) {
+        get().dealerPlay();
+      } else {
+        setTimeout(() => get().nextPlayer(), 500);
+      }
     }
   },
 
@@ -680,20 +686,25 @@ export const useGameStore = create<GameState>((set, get) => ({
     const player = players.find((p) => p.id === playerId);
     if (!player || !player.hands[handIndex]) return;
 
-    set({
-      players: players.map((p) =>
-        p.id === playerId
-          ? {
-            ...p,
-            hands: p.hands.map((h, i) => (i === handIndex ? { ...h, status: 'stand' } : h)),
-          }
-          : p
-      ),
-    });
+    const updatedPlayers: Player[] = players.map((p) =>
+      p.id === playerId
+        ? {
+          ...p,
+          hands: p.hands.map((h, i) => (i === handIndex ? { ...h, status: 'stand' as const } : h)),
+        }
+        : p
+    );
+
+    set({ players: updatedPlayers });
 
     get().addLog(`${player.name} stands`);
     playSound('stand');
-    setTimeout(() => get().nextPlayer(), 500);
+
+    if (!hasPlayingHands(updatedPlayers)) {
+      get().dealerPlay();
+    } else {
+      setTimeout(() => get().nextPlayer(), 500);
+    }
   },
 
   doubleDown: (playerId, handIndex) => {
@@ -792,19 +803,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    set({
-      players: players.map((p) =>
-        p.id === playerId
-          ? {
-            ...p,
-            hands: p.hands.map((h, i) => (i === handIndex ? { ...h, status: 'surrender' } : h)),
-          }
-          : p
-      ),
-    });
+    const updatedPlayers: Player[] = players.map((p) =>
+      p.id === playerId
+        ? {
+          ...p,
+          hands: p.hands.map((h, i) => (i === handIndex ? { ...h, status: 'surrender' as const } : h)),
+        }
+        : p
+    );
+
+    set({ players: updatedPlayers });
 
     get().addLog(`${player.name} surrenders`);
-    setTimeout(() => get().nextPlayer(), 500);
+    if (!hasPlayingHands(updatedPlayers)) {
+      get().dealerPlay();
+    } else {
+      setTimeout(() => get().nextPlayer(), 500);
+    }
   },
 
   addLog: (message) => {
