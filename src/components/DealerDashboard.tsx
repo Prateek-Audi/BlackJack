@@ -205,6 +205,7 @@ export function DealerDashboard() {
   const [showSettings, setShowSettings] = useState(false);
   const [chipAmount, setChipAmount] = useState(100);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
+  const [checkedPlayerIds, setCheckedPlayerIds] = useState<string[]>([]);
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
     title: string;
@@ -215,6 +216,9 @@ export function DealerDashboard() {
   const availablePlayers = USERS.filter(
     u => u.role === 'player' && !players.find(p => p.id === u.id)
   );
+
+  const validCheckedPlayerIds = checkedPlayerIds.filter((id) => players.some((p) => p.id === id));
+  const allChecked = validCheckedPlayerIds.length === players.length && players.length > 0;
 
   const dealerValue = dealerHand.length > 0 ? calculateHandValue(dealerHand).value : 0;
   const playersWithBets = players.filter(p => p.hands.length > 0 && p.hands[0].bet > 0);
@@ -449,33 +453,60 @@ export function DealerDashboard() {
                     min="1"
                   />
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      if (selectedPlayerId) {
-                        addChipsToPlayer(selectedPlayerId, chipAmount);
-                        toast.success(`Added ${chipAmount} chips`);
-                      }
-                    }}
-                    disabled={!selectedPlayerId}
-                    className="flex-1 bg-primary text-primary-foreground rounded-lg px-3 py-2 font-medium text-sm hover:opacity-90 transition-opacity disabled:opacity-40"
-                  >
-                    <Plus className="w-3.5 h-3.5 inline mr-1" />
-                    Add
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (selectedPlayerId) {
-                        removeChipsFromPlayer(selectedPlayerId, chipAmount);
-                        toast.success(`Removed ${chipAmount} chips`);
-                      }
-                    }}
-                    disabled={!selectedPlayerId}
-                    className="flex-1 bg-destructive/20 border border-destructive/40 text-destructive-foreground rounded-lg px-3 py-2 font-medium text-sm hover:bg-destructive/30 transition-colors disabled:opacity-40"
-                  >
-                    <Minus className="w-3.5 h-3.5 inline mr-1" />
-                    Remove
-                  </button>
+                <div className="flex flex-col gap-2">
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        if (selectedPlayerId) {
+                          addChipsToPlayer(selectedPlayerId, chipAmount);
+                          toast.success(`Added ${chipAmount} chips`);
+                        }
+                      }}
+                      disabled={!selectedPlayerId}
+                      className="flex-1 bg-primary text-primary-foreground rounded-lg px-3 py-2 font-medium text-sm hover:opacity-90 transition-opacity disabled:opacity-40"
+                    >
+                      <Plus className="w-3.5 h-3.5 inline mr-1" />
+                      Add
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (selectedPlayerId) {
+                          removeChipsFromPlayer(selectedPlayerId, chipAmount);
+                          toast.success(`Removed ${chipAmount} chips`);
+                        }
+                      }}
+                      disabled={!selectedPlayerId}
+                      className="flex-1 bg-destructive/20 border border-destructive/40 text-destructive-foreground rounded-lg px-3 py-2 font-medium text-sm hover:bg-destructive/30 transition-colors disabled:opacity-40"
+                    >
+                      <Minus className="w-3.5 h-3.5 inline mr-1" />
+                      Remove
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        const targetIds = allChecked ? [] : players.map(p => p.id);
+                        setCheckedPlayerIds(targetIds);
+                      }}
+                      className="flex-1 bg-secondary text-secondary-foreground rounded-lg px-3 py-2 text-sm hover:bg-secondary/70 transition-colors"
+                    >
+                      {allChecked ? 'Deselect all' : 'Select all'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (validCheckedPlayerIds.length > 0) {
+                          validCheckedPlayerIds.forEach((playerId) => {
+                            addChipsToPlayer(playerId, chipAmount);
+                          });
+                          toast.success(`Added ${chipAmount} chips to ${validCheckedPlayerIds.length} players`);
+                        }
+                      }}
+                      disabled={validCheckedPlayerIds.length === 0}
+                      className="flex-1 bg-primary text-primary-foreground rounded-lg px-3 py-2 font-medium text-sm hover:opacity-90 transition-opacity disabled:opacity-40"
+                    >
+                      Distribute to selected
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -493,9 +524,23 @@ export function DealerDashboard() {
                     className="flex items-center justify-between p-3 bg-secondary/30 rounded-xl border border-border/40"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center text-xs font-bold text-secondary-foreground">
-                        {player.name[0]}
-                      </div>
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={validCheckedPlayerIds.includes(player.id)}
+                          onChange={() => {
+                            if (validCheckedPlayerIds.includes(player.id)) {
+                              setCheckedPlayerIds(validCheckedPlayerIds.filter((id) => id !== player.id));
+                            } else {
+                              setCheckedPlayerIds([...validCheckedPlayerIds, player.id]);
+                            }
+                          }}
+                          className="h-4 w-4 rounded border border-border bg-background text-primary focus:ring-primary"
+                        />
+                        <div className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center text-xs font-bold text-secondary-foreground">
+                          {player.name[0]}
+                        </div>
+                      </label>
                       <div>
                         <p className="text-sm font-medium">{player.name}</p>
                         <p className="text-xs font-mono text-primary">{player.chips} chips</p>

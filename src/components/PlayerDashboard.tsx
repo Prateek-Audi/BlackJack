@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../store/gameStore';
 import { PlayingCard } from './PlayingCard';
 import { calculateHandValue, canSplit } from '../lib/deck';
@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { motion } from 'motion/react';
 
 const CHIP_CONFIG = [
+  { value: 1, bg: '#111827', stripe: '#374151', ring: '#9ca3af' },
   { value: 5, bg: '#b91c1c', stripe: '#ef4444', ring: '#fca5a5' },
   { value: 25, bg: '#15803d', stripe: '#22c55e', ring: '#86efac' },
   { value: 50, bg: '#b45309', stripe: '#f59e0b', ring: '#fcd34d' },
@@ -71,11 +72,14 @@ export function PlayerDashboard() {
     gamePhase,
     currentPlayerIndex,
     placeBet,
+    placeInsurance,
+    skipInsurance,
     hit,
     stand,
     doubleDown,
     split,
     surrender,
+    setCurrentHandIndex,
     logout,
   } = useGameStore();
 
@@ -86,10 +90,25 @@ export function PlayerDashboard() {
   const player = players.find(p => p.id === currentUser?.id);
   const activePlayers = players.filter(p => p.hands.length > 0 && p.hands[0].bet > 0);
   const currentHand = player?.hands[player.currentHandIndex ?? 0];
+  const hasSplitHands = (player?.hands.length ?? 0) > 1;
   const isMyTurn =
     activePlayers[currentPlayerIndex]?.id === currentUser?.id &&
     gamePhase === 'playing' &&
     currentHand?.status === 'playing';
+  const isInsuranceDecision =
+    activePlayers[currentPlayerIndex]?.id === currentUser?.id &&
+    gamePhase === 'insurance';
+
+  useEffect(() => {
+    if (!player) return;
+    const selected = player.hands[player.currentHandIndex ?? 0];
+    if (selected?.status !== 'playing') {
+      const nextPlayableIndex = player.hands.findIndex((hand) => hand.status === 'playing');
+      if (nextPlayableIndex !== -1 && nextPlayableIndex !== player.currentHandIndex) {
+        setCurrentHandIndex(player.id, nextPlayableIndex);
+      }
+    }
+  }, [player, setCurrentHandIndex]);
   const dealerValue = dealerHand.length > 0 ? calculateHandValue(dealerHand).value : 0;
   const otherPlayers = players.filter(p => p.id !== currentUser?.id);
 
@@ -301,7 +320,70 @@ export function PlayerDashboard() {
             {/* Player hand */}
             <div className="flex flex-col items-center gap-3">
               <div className="flex gap-2 justify-center flex-wrap min-h-[84px] items-center">
-                {currentHand && currentHand.cards.length > 0 ? (
+                {hasSplitHands ? (
+                  <div className="grid gap-3 w-full">
+                    {player!.hands.map((hand, index) => (
+                      <div
+                        key={index}
+                        className={`rounded-3xl border p-4 ${index === player!.currentHandIndex
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border/30 bg-card/30'
+                          }`}
+                      >
+                        <div className="flex items-center justify-between mb-3 gap-3">
+                          <div className="text-sm font-semibold">
+                            Hand {index + 1}
+                          </div>
+                          <button
+                            onClick={() => setCurrentHandIndex(player!.id, index)}
+                            className={`text-xs rounded-full px-3 py-1 font-semibold transition ${index === player!.currentHandIndex
+                              ? 'bg-primary text-primary-foreground'
+                              : 'bg-secondary/20 text-muted-foreground hover:bg-secondary/40'
+                              }`}
+                          >
+                            {index === player!.currentHandIndex ? 'Selected' : 'View'}
+                          </button>
+                        </div>
+                        <div className="flex gap-2 justify-center flex-wrap mb-3">
+                          {hand.cards.length > 0 ? (
+                            hand.cards.map((card, i) => (
+                              <PlayingCard key={i} card={card} index={i} size="md" />
+                            ))
+                          ) : (
+                            <div className="flex gap-2">
+                              {[0, 1].map((placeholder) => (
+                                <div
+                                  key={placeholder}
+                                  className="w-[60px] h-[84px] rounded-lg"
+                                  style={{
+                                    background: 'rgba(255,255,255,0.04)',
+                                    border: '1px dashed rgba(255,255,255,0.08)',
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Bet {hand.bet}</span>
+                          <span>
+                            {hand.cards.length > 0 ? calculateHandValue(hand.cards).value : '--'}
+                          </span>
+                        </div>
+                        {hand.insurance !== undefined && (
+                          <div className="mt-1 text-[11px] text-primary/80">
+                            Insurance: {hand.insurance}
+                          </div>
+                        )}
+                        <div className="mt-2 text-xs text-muted-foreground">
+                          {hand.status !== 'playing' && hand.status !== 'stand'
+                            ? hand.status.toUpperCase()
+                            : ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : currentHand && currentHand.cards.length > 0 ? (
                   currentHand.cards.map((card, i) => (
                     <PlayingCard key={i} card={card} index={i} size="md" />
                   ))
@@ -356,6 +438,11 @@ export function PlayerDashboard() {
                   </span>
                   {currentHand.isDoubled && (
                     <span className="text-[10px] text-primary ml-0.5">×2</span>
+                  )}
+                  {currentHand.insurance !== undefined && (
+                    <span className="text-[10px] text-primary ml-1">
+                      Insurance: {currentHand.insurance}
+                    </span>
                   )}
                 </div>
               )}
@@ -428,7 +515,7 @@ export function PlayerDashboard() {
                 )}
               </div>
             </div>
-            <div className="flex gap-3 justify-center flex-wrap mb-5">
+            <div className="flex gap-3 justify-center flex-wrap mb-4">
               {CHIP_CONFIG.map(cfg => (
                 <CasinoChip
                   key={cfg.value}
@@ -437,6 +524,22 @@ export function PlayerDashboard() {
                   disabled={stagingBet + cfg.value > player.chips}
                 />
               ))}
+            </div>
+            <div className="flex flex-col gap-3 mb-5 sm:flex-row sm:items-center sm:justify-center">
+              <button
+                onClick={() => setStagingBet(1)}
+                disabled={player.chips < 1}
+                className="w-full sm:w-auto rounded-xl border border-border px-4 py-3 text-sm font-semibold transition hover:bg-secondary/30 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                1 chip
+              </button>
+              <button
+                onClick={() => setStagingBet(player.chips)}
+                disabled={player.chips <= 0}
+                className="w-full sm:w-auto rounded-xl bg-secondary text-secondary-foreground px-4 py-3 text-sm font-semibold transition hover:bg-secondary/90 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Max bet ({player.chips})
+              </button>
             </div>
             <button
               onClick={confirmBet}
@@ -468,6 +571,42 @@ export function PlayerDashboard() {
                 — waiting for dealer...
               </span>
             </div>
+          </div>
+        )}
+
+        {/* Insurance panel */}
+        {gamePhase === 'insurance' && currentHand && (
+          <div className="w-full max-w-xl bg-card/30 backdrop-blur-sm border border-secondary/30 rounded-2xl p-5">
+            <p className="text-xs text-muted-foreground uppercase tracking-widest text-center mb-4">
+              Insurance available
+            </p>
+            <div className="text-center mb-4">
+              <p className="text-sm text-muted-foreground">Dealer shows an Ace.</p>
+              <p className="text-sm">
+                Insurance pays 2:1 if dealer has Blackjack.
+              </p>
+            </div>
+            {isInsuranceDecision ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  onClick={() => placeInsurance(player.id, player.currentHandIndex, Math.min(player.chips, Math.floor(currentHand.bet / 2)))}
+                  className="rounded-xl bg-primary text-primary-foreground py-4 font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                  disabled={player.chips <= 0}
+                >
+                  Take Insurance ({Math.min(player.chips, Math.floor(currentHand.bet / 2))})
+                </button>
+                <button
+                  onClick={() => skipInsurance()}
+                  className="rounded-xl border border-border text-muted-foreground py-4 font-bold hover:bg-secondary/20"
+                >
+                  No Insurance
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-border/40 bg-secondary/10 p-4 text-center text-sm text-muted-foreground">
+                Waiting for the active player to decide insurance...
+              </div>
+            )}
           </div>
         )}
 

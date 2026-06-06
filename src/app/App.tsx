@@ -48,8 +48,10 @@ export default function App() {
   const {
     currentUser,
     login,
+    logout,
     loadGameState,
     addPlayer,
+    resetTable,
     players,
     dealerHand,
     deck,
@@ -173,6 +175,21 @@ export default function App() {
     });
   }, [sessionId, players, dealerHand, deck, gamePhase, currentPlayerIndex, roundNumber, roundHistory, logs]);
 
+  const exitRoom = () => {
+    if (unsubscribeRef.current) {
+      unsubscribeRef.current();
+      unsubscribeRef.current = null;
+    }
+    setRoomCode('');
+    setSessionId(null);
+    setRoomInput('');
+    lastUpdatedRef.current = null;
+    resetTable();
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
+
   const handleCreateRoom = async () => {
     if (!currentUser) return;
     setError('');
@@ -198,6 +215,21 @@ export default function App() {
     setSessionId(session.id);
     setRoomInput(session.room_code);
     lastUpdatedRef.current = session.updated_at;
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `${window.location.pathname}?room=${session.room_code}`);
+    }
+  };
+
+  const goToLogin = () => {
+    logout();
+    resetTable();
+    setRoomCode('');
+    setSessionId(null);
+    setRoomInput('');
+    setError('');
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
   };
 
   const handleJoinRoom = async () => {
@@ -235,14 +267,22 @@ export default function App() {
         <div className="text-sm text-muted-foreground">
           Room code: <span className="font-semibold text-primary">{roomCode}</span>
         </div>
-        {roomLink && (
+        <div className="flex flex-wrap items-center gap-2 justify-end">
+          {roomLink && (
+            <button
+              onClick={() => navigator.clipboard.writeText(roomLink)}
+              className="rounded-full border border-border px-3 py-2 text-sm transition hover:bg-secondary/30"
+            >
+              Copy join link
+            </button>
+          )}
           <button
-            onClick={() => navigator.clipboard.writeText(roomLink)}
-            className="rounded-full border border-border px-3 py-2 text-sm transition hover:bg-secondary/30"
+            onClick={exitRoom}
+            className="rounded-full border border-destructive text-destructive px-3 py-2 text-sm transition hover:bg-destructive/10"
           >
-            Copy join link
+            Exit room
           </button>
-        )}
+        </div>
       </div>
     </div>
   ) : null;
@@ -297,6 +337,13 @@ export default function App() {
             </div>
 
             {error && <p className="text-sm text-destructive">{error}</p>}
+
+            <button
+              onClick={goToLogin}
+              className="text-sm text-muted-foreground underline"
+            >
+              Back to login
+            </button>
 
             <button
               onClick={() => {

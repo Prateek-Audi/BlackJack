@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Card, Player, Hand, GamePhase, User, RoundHistory } from '../types/game';
 import { createDeck, shuffleDeck, calculateHandValue, isBlackjack, canSplit } from '../lib/deck';
+import { playSound } from '../lib/audio';
 
 interface GameState {
   currentUser: User | null;
@@ -41,6 +42,9 @@ interface GameState {
   doubleDown: (playerId: string, handIndex: number) => void;
   split: (playerId: string, handIndex: number) => void;
   surrender: (playerId: string, handIndex: number) => void;
+  placeInsurance: (playerId: string, handIndex: number, amount: number) => boolean;
+  skipInsurance: () => void;
+  setCurrentHandIndex: (playerId: string, handIndex: number) => void;
 
   // Utilities
   addLog: (message: string) => void;
@@ -72,10 +76,38 @@ const initialStats = {
 const getActivePlayers = (players: Player[]) =>
   players.filter((p) => p.hands.length > 0 && p.hands[0].bet > 0);
 
+const getNextPlayableHandIndex = (player: Player, startIndex = -1) => {
+  for (let index = startIndex + 1; index < player.hands.length; index += 1) {
+    if (player.hands[index].status === 'playing') {
+      return index;
+    }
+  }
+  for (let index = 0; index < startIndex; index += 1) {
+    if (player.hands[index].status === 'playing') {
+      return index;
+    }
+  }
+  return -1;
+};
+
 const getNextPlayablePlayerIndex = (players: Player[], startIndex = -1) => {
   const activePlayers = getActivePlayers(players);
   for (let index = startIndex + 1; index < activePlayers.length; index += 1) {
     if (activePlayers[index].hands.some((hand) => hand.status === 'playing')) {
+      return index;
+    }
+  }
+  return -1;
+};
+
+const hasPlayingHands = (players: Player[]) =>
+  players.some((player) => player.hands.some((hand) => hand.status === 'playing'));
+
+const getNextInsurancePlayerIndex = (players: Player[], startIndex = -1) => {
+  const activePlayers = getActivePlayers(players);
+  for (let index = startIndex + 1; index < activePlayers.length; index += 1) {
+    const hand = activePlayers[index].hands[0];
+    if (hand.insurance === undefined) {
       return index;
     }
   }
@@ -172,6 +204,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (player) {
       get().updatePlayerChips(playerId, player.chips + amount);
       get().addLog(`Added ${amount} chips to ${player.name}`);
+      playSound('chip');
     }
   },
 
@@ -227,6 +260,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ),
     }));
     get().addLog(`${player.name} bet ${amount} chips`);
+    playSound('bet');
     return true;
   },
 
@@ -251,6 +285,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     set({ gamePhase: 'dealing' });
+    playSound('deal');
     get().dealInitialCards();
   },
 
@@ -261,7 +296,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const dealerHand: Card[] = [newDeck.pop()!, { ...newDeck.pop()!, faceDown: true }];
 
-    const updatedPlayers = players.map((p) => {
+    const updatedPlayers: Player[] = players.map((p) => {
       if (!activePlayers.find((ap) => ap.id === p.id)) return p;
       const hand = p.hands[0];
       return {
@@ -276,38 +311,34 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     });
 
+    const dealtPlayers: Player[] = updatedPlayers.map((player) => {
+      if (isBlackjack(player.hands[0].cards)) {
+        get().addLog(`${player.name} has Blackjack!`);
+        return {
+          ...player,
+          hands: player.hands.map((hand, i): Hand =>
+            i === 0 ? { ...hand, status: 'blackjack' as const } : hand
+          ),
+        };
+      }
+      return player;
+    });
+
+    const insuranceActive = dealerHand[0].rank === 'A';
+    const nextInsuranceIndex = insuranceActive ? getNextInsurancePlayerIndex(dealtPlayers, -1) : -1;
+    const nextPlayableIndex = getNextPlayablePlayerIndex(dealtPlayers, -1);
+    const shouldDealerPlay = !insuranceActive && nextPlayableIndex === -1;
+
     set({
       deck: newDeck,
       dealerHand,
-      players: updatedPlayers,
+      players: dealtPlayers,
       roundNumber: get().roundNumber + 1,
-    });
-
-    const nextPlayableIndex = getNextPlayablePlayerIndex(updatedPlayers, -1);
-    const shouldDealerPlay = nextPlayableIndex === -1;
-
-    set({
-      gamePhase: shouldDealerPlay ? 'dealer-turn' : 'playing',
-      currentPlayerIndex: shouldDealerPlay ? 0 : nextPlayableIndex,
+      gamePhase: insuranceActive ? 'insurance' : shouldDealerPlay ? 'dealer-turn' : 'playing',
+      currentPlayerIndex: insuranceActive ? nextInsuranceIndex : shouldDealerPlay ? 0 : nextPlayableIndex,
     });
 
     get().addLog('Cards dealt');
-
-    updatedPlayers.forEach((player) => {
-      if (isBlackjack(player.hands[0].cards)) {
-        set((state) => ({
-          players: state.players.map((p) =>
-            p.id === player.id
-              ? {
-                ...p,
-                hands: p.hands.map((h, i) => (i === 0 ? { ...h, status: 'blackjack' } : h)),
-              }
-              : p
-          ),
-        }));
-        get().addLog(`${player.name} has Blackjack!`);
-      }
-    });
 
     if (shouldDealerPlay) {
       get().addLog('All active hands are settled. Dealer plays immediately.');
@@ -317,12 +348,26 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   nextPlayer: () => {
     const { players, currentPlayerIndex } = get();
-    const nextIndex = getNextPlayablePlayerIndex(players, currentPlayerIndex);
+    const activePlayers = getActivePlayers(players);
+    const currentPlayer = activePlayers[currentPlayerIndex];
 
-    if (nextIndex === -1) {
-      get().dealerPlay();
-    } else {
+    if (currentPlayer) {
+      const nextHandIndex = getNextPlayableHandIndex(currentPlayer, currentPlayer.currentHandIndex ?? -1);
+      if (nextHandIndex !== -1) {
+        get().setCurrentHandIndex(currentPlayer.id, nextHandIndex);
+        return;
+      }
+    }
+
+    const nextIndex = getNextPlayablePlayerIndex(players, currentPlayerIndex);
+    if (nextIndex !== -1) {
       set({ currentPlayerIndex: nextIndex });
+      return;
+    }
+
+    if (!hasPlayingHands(players)) {
+      get().addLog('All hands are resolved. Dealer turn.');
+      get().dealerPlay();
     }
   },
 
@@ -344,11 +389,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     set({ dealerHand: newDealerHand, deck: newDeck });
+    playSound('deal');
 
     if (value > 21) {
       get().addLog(`Dealer busts with ${value}`);
+      playSound('dealer');
     } else {
       get().addLog(`Dealer stands with ${value}`);
+      playSound('dealer');
     }
 
     setTimeout(() => {
@@ -358,14 +406,17 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   finishRound: () => {
     const { players, dealerHand } = get();
-    const dealerValue = calculateHandValue(dealerHand).value;
+    const revealedDealerHand = dealerHand.map((card) => ({ ...card, faceDown: false }));
+    const dealerValue = calculateHandValue(revealedDealerHand).value;
     const dealerBust = dealerValue > 21;
-    const dealerBlackjack = isBlackjack(dealerHand);
+    const dealerBlackjack = isBlackjack(revealedDealerHand);
+
+    set({ dealerHand: revealedDealerHand });
 
     const historyEntry: RoundHistory = {
       roundNumber: get().roundNumber,
       players: [],
-      dealerHand,
+      dealerHand: revealedDealerHand,
       dealerValue,
     };
 
@@ -379,6 +430,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       let blackjacks = 0;
 
       const updatedHands = player.hands.map((hand) => {
+        const insuranceAmount = hand.insurance ?? 0;
+        const handValue = calculateHandValue(hand.cards).value;
+        const playerBust = handValue > 21;
+        const playerBlackjack = hand.status === 'blackjack';
+
         if (hand.status === 'surrender') {
           const payout = Math.floor(hand.bet / 2);
           totalPayout += payout;
@@ -386,18 +442,24 @@ export const useGameStore = create<GameState>((set, get) => ({
           return { ...hand, status: 'lost' as const };
         }
 
-        const handValue = calculateHandValue(hand.cards).value;
-        const playerBust = handValue > 21;
-        const playerBlackjack = hand.status === 'blackjack';
-
         let result: Hand['status'] = 'lost';
         let payout = 0;
 
-        if (playerBust) {
+        if (dealerBlackjack) {
+          if (playerBlackjack) {
+            result = 'push';
+            payout = hand.bet + insuranceAmount * 2;
+            draws++;
+          } else {
+            result = 'lost';
+            payout = insuranceAmount * 2;
+            losses++;
+          }
+        } else if (playerBust) {
           result = 'bust';
           payout = 0;
           losses++;
-        } else if (playerBlackjack && !dealerBlackjack) {
+        } else if (playerBlackjack) {
           result = 'won';
           payout = hand.bet + Math.floor(hand.bet * 1.5);
           wins++;
@@ -459,6 +521,107 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     get().addLog('Round finished');
+    playSound('round-end');
+  },
+
+  setCurrentHandIndex: (playerId, handIndex) => {
+    set((state) => ({
+      players: state.players.map((p) =>
+        p.id === playerId
+          ? {
+            ...p,
+            currentHandIndex: Math.max(0, Math.min(handIndex, p.hands.length - 1)),
+          }
+          : p
+      ),
+    }));
+  },
+
+  placeInsurance: (playerId, handIndex, amount) => {
+    const { players, currentPlayerIndex, dealerHand } = get();
+    const player = players.find((p) => p.id === playerId);
+    if (!player || !player.hands[handIndex]) return false;
+
+    const hand = player.hands[handIndex];
+    const maxInsurance = Math.min(player.chips, Math.floor(hand.bet / 2));
+    if (amount < 0 || amount > maxInsurance) {
+      get().addLog('Invalid insurance amount');
+      return false;
+    }
+
+    const updatedPlayers = players.map((p) =>
+      p.id === playerId
+        ? {
+          ...p,
+          hands: p.hands.map((h) => ({ ...h, insurance: amount })),
+        }
+        : p
+    );
+
+    get().updatePlayerChips(playerId, player.chips - amount);
+    set({ players: updatedPlayers });
+
+    if (amount > 0) {
+      get().addLog(`${player.name} takes insurance for ${amount}. Pays 2:1 if dealer has blackjack.`);
+    } else {
+      get().addLog(`${player.name} declines insurance`);
+    }
+
+    const nextInsuranceIndex = getNextInsurancePlayerIndex(updatedPlayers, currentPlayerIndex);
+    if (nextInsuranceIndex !== -1) {
+      set({ currentPlayerIndex: nextInsuranceIndex });
+      return true;
+    }
+
+    const dealerBlackjack = isBlackjack(dealerHand);
+    if (dealerBlackjack) {
+      get().finishRound();
+      return true;
+    }
+
+    const nextPlayableIndex = getNextPlayablePlayerIndex(updatedPlayers, -1);
+    set({
+      gamePhase: nextPlayableIndex === -1 ? 'dealer-turn' : 'playing',
+      currentPlayerIndex: nextPlayableIndex === -1 ? 0 : nextPlayableIndex,
+    });
+    return true;
+  },
+
+  skipInsurance: () => {
+    const { players, currentPlayerIndex, dealerHand } = get();
+    const activePlayers = getActivePlayers(players);
+    const currentPlayer = activePlayers[currentPlayerIndex];
+    if (!currentPlayer) return;
+
+    const updatedPlayers = players.map((p) =>
+      p.id === currentPlayer.id
+        ? {
+          ...p,
+          hands: p.hands.map((h) => ({ ...h, insurance: 0 })),
+        }
+        : p
+    );
+
+    set({ players: updatedPlayers });
+    get().addLog(`${currentPlayer.name} declines insurance`);
+
+    const nextInsuranceIndex = getNextInsurancePlayerIndex(updatedPlayers, currentPlayerIndex);
+    if (nextInsuranceIndex !== -1) {
+      set({ currentPlayerIndex: nextInsuranceIndex });
+      return;
+    }
+
+    const dealerBlackjack = isBlackjack(dealerHand);
+    if (dealerBlackjack) {
+      get().finishRound();
+      return;
+    }
+
+    const nextPlayableIndex = getNextPlayablePlayerIndex(updatedPlayers, -1);
+    set({
+      gamePhase: nextPlayableIndex === -1 ? 'dealer-turn' : 'playing',
+      currentPlayerIndex: nextPlayableIndex === -1 ? 0 : nextPlayableIndex,
+    });
   },
 
   resetRound: () => {
@@ -490,6 +653,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (value > 21) {
       updatedHand.status = 'bust';
       get().addLog(`${player.name} busts with ${value}`);
+      playSound('dealer');
+    } else {
+      playSound('hit');
     }
 
     set({
@@ -526,6 +692,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     get().addLog(`${player.name} stands`);
+    playSound('stand');
     setTimeout(() => get().nextPlayer(), 500);
   },
 
@@ -573,7 +740,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   split: (playerId, handIndex) => {
-    const { players } = get();
+    const { players, deck } = get();
     const player = players.find((p) => p.id === playerId);
     if (!player || !player.hands[handIndex]) return;
 
@@ -587,15 +754,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    get().updatePlayerChips(playerId, player.chips - hand.bet);
-
+    const newDeck = [...deck];
     const [card1, card2] = hand.cards;
+    const cardForFirst = newDeck.pop()!;
+    const cardForSecond = newDeck.pop()!;
     const newHands: Hand[] = [
-      { cards: [card1], bet: hand.bet, status: 'playing', isDoubled: false, isSplit: true },
-      { cards: [card2], bet: hand.bet, status: 'playing', isDoubled: false, isSplit: true },
+      { cards: [card1, cardForFirst], bet: hand.bet, status: 'playing', isDoubled: false, isSplit: true, insurance: hand.insurance },
+      { cards: [card2, cardForSecond], bet: hand.bet, status: 'playing', isDoubled: false, isSplit: true, insurance: hand.insurance },
     ];
 
+    get().updatePlayerChips(playerId, player.chips - hand.bet);
+
     set({
+      deck: newDeck,
       players: players.map((p) =>
         p.id === playerId
           ? {
@@ -607,6 +778,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     get().addLog(`${player.name} splits hand`);
+    playSound('chip');
   },
 
   surrender: (playerId, handIndex) => {

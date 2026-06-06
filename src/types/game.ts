@@ -13,6 +13,7 @@ export interface Hand {
   status: 'playing' | 'stand' | 'bust' | 'blackjack' | 'surrender' | 'won' | 'lost' | 'push';
   isDoubled: boolean;
   isSplit: boolean;
+  insurance?: number;
 }
 
 export interface Player {
@@ -49,7 +50,7 @@ export interface RoundHistory {
   dealerValue: number;
 }
 
-export type GamePhase = 'waiting' | 'betting' | 'dealing' | 'playing' | 'dealer-turn' | 'finished';
+export type GamePhase = 'waiting' | 'betting' | 'dealing' | 'insurance' | 'playing' | 'dealer-turn' | 'finished';
 
 export type UserRole = 'dealer' | 'player';
 

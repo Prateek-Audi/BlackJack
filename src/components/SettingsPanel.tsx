@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Volume2, VolumeX, Music, X } from 'lucide-react';
+import { isMusicEnabled, isSoundEnabled, setMusicEnabled, setSoundEnabled, syncBackgroundMusic } from '../lib/audio';
 
 interface SettingsPanelProps {
   isOpen: boolean;
@@ -7,8 +8,20 @@ interface SettingsPanelProps {
 }
 
 export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
-  const [soundEnabled, setSoundEnabled] = useState(false);
-  const [musicEnabled, setMusicEnabled] = useState(false);
+  const [soundEnabledState, setSoundEnabledState] = useState(false);
+  const [musicEnabledState, setMusicEnabledState] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSoundEnabledState(isSoundEnabled());
+    setMusicEnabledState(isMusicEnabled());
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (musicEnabledState) {
+      syncBackgroundMusic();
+    }
+  }, [musicEnabledState]);
 
   if (!isOpen) return null;
 
@@ -29,7 +42,7 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
         <div className="space-y-4">
           <div className="flex items-center justify-between p-4 bg-secondary/30 rounded-lg">
             <div className="flex items-center gap-3">
-              {soundEnabled ? (
+              {soundEnabledState ? (
                 <Volume2 className="w-5 h-5 text-primary" />
               ) : (
                 <VolumeX className="w-5 h-5 text-muted-foreground" />
@@ -40,12 +53,16 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
               </div>
             </div>
             <button
-              onClick={() => setSoundEnabled(!soundEnabled)}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${soundEnabled ? 'bg-primary' : 'bg-muted'
+              onClick={() => {
+                const next = !soundEnabledState;
+                setSoundEnabledState(next);
+                setSoundEnabled(next);
+              }}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${soundEnabledState ? 'bg-primary' : 'bg-muted'
                 }`}
             >
               <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-foreground transition-transform ${soundEnabled ? 'translate-x-6' : 'translate-x-1'
+                className={`inline-block h-4 w-4 transform rounded-full bg-foreground transition-transform ${soundEnabledState ? 'translate-x-6' : 'translate-x-1'
                   }`}
               />
             </button>
@@ -53,7 +70,7 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
 
           <div className="flex items-center justify-between p-4 bg-secondary/30 rounded-lg">
             <div className="flex items-center gap-3">
-              {musicEnabled ? (
+              {musicEnabledState ? (
                 <Music className="w-5 h-5 text-primary" />
               ) : (
                 <Music className="w-5 h-5 text-muted-foreground opacity-70" />
@@ -64,12 +81,16 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
               </div>
             </div>
             <button
-              onClick={() => setMusicEnabled(!musicEnabled)}
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${musicEnabled ? 'bg-primary' : 'bg-muted'
+              onClick={() => {
+                const next = !musicEnabledState;
+                setMusicEnabledState(next);
+                setMusicEnabled(next);
+              }}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${musicEnabledState ? 'bg-primary' : 'bg-muted'
                 }`}
             >
               <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-foreground transition-transform ${musicEnabled ? 'translate-x-6' : 'translate-x-1'
+                className={`inline-block h-4 w-4 transform rounded-full bg-foreground transition-transform ${musicEnabledState ? 'translate-x-6' : 'translate-x-1'
                   }`}
               />
             </button>
@@ -77,8 +98,8 @@ export function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
 
           <div className="p-4 bg-primary/10 border border-primary/40 rounded-lg">
             <p className="text-sm text-muted-foreground">
-              Note: Sound effects and music are currently disabled in this demo version. These
-              features would require audio files to be fully functional.
+              Sound effects and music are now supported using the browser audio engine. Toggle them
+              on or off here.
             </p>
           </div>
         </div>
